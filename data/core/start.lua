@@ -45,6 +45,23 @@ table.unpack = table.unpack or unpack
 
 bit32 = bit32 or require "core.bit"
 
+-- override require to enhance stack trace
+local lua_require = require
+package.loaded[" require "] = lua_require
+__require_trace = {}
+function require(modname, ...)
+  local trace
+  local ok, result, loaderdata = xpcall(lua_require, function(msg)
+    trace = __require_trace.msg == msg and __require_trace.stack or debug.traceback("", 2)
+    return msg
+  end, modname, ...)
+  if not ok then
+    __require_trace = { msg = result, stack = trace }
+    return error(result, 0)
+  end
+  return result, loaderdata
+end
+
 require "core.utf8string"
 require "core.process"
 

@@ -1246,8 +1246,15 @@ function core.try(fn, ...)
   local err
   local ok, res = xpcall(fn, function(msg)
     local item = core.error("%s", msg)
-    item.info = debug.traceback("", 2):gsub("\t", "")
+    local rt = __require_trace
+    if rt and rt.msg == msg then
+      item.info = rt.stack:gsub("\t", "")
+      __require_trace = {}
+    else
+      item.info = debug.traceback("", 2):gsub("\t", "")
+    end
     err = msg
+    return msg
   end, ...)
   if ok then
     return true, res
