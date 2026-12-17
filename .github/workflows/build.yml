@@ -2,204 +2,252 @@ name: CI
 
 on:
   push:
-    branches:
-      - "*"
-
   pull_request:
     branches:
-      - "*"
-
+      - '*'
   workflow_dispatch:
+    inputs:
+      version:
+        description: Release Version
+        required: false
+      buildtype:
+        description: Release build type
+        type: choice
+        default: release
+        options:
+          - debug
+          - debugoptimized
+          - release
 
+# Builds & Uploads (each one plain and with "-addons"):
+# * lite-xl-REF[-addons]-linux-x86_64-portable.tar.gz
+# * LiteXL-REF[-addons]-x86_64.AppImage
+# * lite-xl-REF[-addons]-macos-{x86_64,arm64,universal}.dmg
+# * lite-xl-REF[-addons]-windows-{x86_64,i686}.zip
+# * LiteXL-REF[-addons]-{x86_64,i686}-setup.exe
 jobs:
-  build_linux:
-    name: Linux
-    runs-on: ubuntu-22.04
+  version:
+    name: Compute Version & Check for Release
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      buildtype: ${{ steps.check_release.outputs.buildtype }}
+      release: ${{ steps.check_release.outputs.release }}
+      ref: ${{ steps.check_release.outputs.ref }}
+    permissions:
+      contents: write
+    steps:
+      - name: Update Tag
+        uses: richardsimko/update-tag@v3
+        if: ${{ github.event.inputs.version }}
+        with:
+          tag_name: ${{ github.event.inputs.version }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check Release
+        id: check_release
+        env: { BUILDTYPE: "${{ github.event.inputs.buildtype }}" }
+        run: |
+          if [[ $GITHUB_REF == refs/pull/* || ( $GITHUB_REF != refs/heads/master && $GITHUB_REF != refs/tags/* ) ]]; then
+            export BUILDTYPE="debugoptimized"
+          elif [[ -z $BUILDTYPE ]]; then
+            export BUILDTYPE="release"
+          fi
+          REF=$(git describe --exact-match --match v[0-9]* HEAD --tags 2>/dev/null) || REF=continuous
+          echo "ref=$REF" >> $GITHUB_OUTPUT
+          echo "buildtype=$BUILDTYPE" >> $GITHUB_OUTPUT
+          echo "Build Version: $REF"
+          echo "Build Type: $BUILDTYPE"
+          if [[ "$REF" != "continuous" ]]; then
+            echo "release=$REF" >> $GITHUB_OUTPUT
+            echo "Release Version: $REF"
+          fi
+
+  build_darwin:
+    name: Darwin (${{ matrix.config.arch }})${{ matrix.variant.suffix }}
+    needs: [version]
     strategy:
       matrix:
         config:
-          - { name: "GCC", cc: gcc, cxx: g++ }
-          # disable this until we have clang in the build box
-          # - { name: "clang", cc: clang, cxx: clang++ }
-    env:
-      CC: ${{ matrix.config.cc }}
-      CXX: ${{ matrix.config.cxx }}
-
+          - { runner: macos-26-intel, arch: x86_64, target: "10.11" }
+          - { runner: macos-26, arch: arm64, target: "11.0" }
+        variant:
+          - { suffix: "", addons: "" }
+          - { suffix: "-addons", addons: "--addons settings,open_ext,widget" }
+    runs-on: ${{ matrix.config.runner }}
     steps:
-      - name: Set Environment Variables
-        if: ${{ matrix.config.cc == 'gcc' }}
+      - name: System Information
         run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "INSTALL_REF=${GITHUB_REF##*/}" >> "$GITHUB_ENV"
-          echo "INSTALL_NAME=lite-xl-${GITHUB_REF##*/}-linux-$(uname -m)-portable" >> "$GITHUB_ENV"
+          system_profiler SPSoftwareDataType
+          bash --version
+          gcc -v
+          xcodebuild -version
 
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      # disabled because this will break our own Python install
       - name: Python Setup
-        if: false
         uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
+        with: { python-version: "3.11" }
 
-      # disabled because the container has up-to-date packages
-      - name: Update Packages
-        if: false
-        run: sudo apt-get update
-
-      # disabled as the dependencies are already installed
       - name: Install Dependencies
-        if: false
-        run: bash scripts/install-dependencies.sh --debug
+        run: |
+          brew install bash cmake
+          pip3 install meson ninja dmgbuild
+
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.config.target }}
+          CFLAGS: -mmacosx-version-min=${{ matrix.config.target }}
+          LDFLAGS: -mmacosx-version-min=${{ matrix.config.target }}
+        run: bash scripts/build.sh ${{ matrix.variant.addons }} --debug --forcefallback --lto --bundle --mode ${{ needs.version.outputs.buildtype }} -b build
+
+      - name: Strip and Sign Darwin
+        run: |
+          if [[ "${{ needs.version.outputs.buildtype }}" == "release" ]]; then strip "build/Lite XL.app/Contents/MacOS/lite-xl"; fi
+          codesign --force --deep --digest-algorithm=sha1,sha256 -s - "build/Lite XL.app"
+
+      - name: Package Darwin (Bundle, Intermediate)
+        run: tar -C build -czvf bundle-${{ matrix.config.arch }}${{ matrix.variant.suffix }}.tar.gz "Lite XL.app"
+
+      - name: Package Darwin (DMG)
+        run: |
+          dmgbuild -s resources/macos/lite-xl-dmg.py \
+            -D "app_path=build/Lite XL.app" \
+            "Lite XL" "lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-macos-${{ matrix.config.arch }}.dmg"
+
+      - name: Upload (Intermediate)
+        uses: actions/upload-artifact@v7
+        with:
+          name: bundle-${{ matrix.config.arch }}${{ matrix.variant.suffix }}-intermediate
+          path: bundle-*.tar.gz
+
+      - name: Upload (Release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-macos-${{ matrix.config.arch }}-release
+          path: "*.dmg"
+
+  build_darwin_universal:
+    name: Darwin (Universal)${{ matrix.variant.suffix }}
+    needs: [version, build_darwin]
+    runs-on: macos-15
+    strategy:
+      matrix:
+        variant:
+          - { suffix: "" }
+          - { suffix: "-addons" }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Python Setup
+        uses: actions/setup-python@v7
+        with: { python-version: "3.11" }
+
+      - name: Install Dependencies
+        run: |
+          brew install bash
+          pip3 install dmgbuild
+
+      - name: Download Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'bundle-*${{ matrix.variant.suffix }}-intermediate'
+          merge-multiple: true
+
+      - name: Create Universal Bundle
+        run: |
+          S="${{ matrix.variant.suffix }}"
+          mkdir -p universal arm64 x86_64
+          tar -C x86_64 -zxvf "bundle-x86_64$S.tar.gz"
+          tar -C arm64 -zxvf "bundle-arm64$S.tar.gz"
+          cp -a x86_64/. universal
+          lipo -create -output "universal/Lite XL.app/Contents/MacOS/lite-xl" \
+            "x86_64/Lite XL.app/Contents/MacOS/lite-xl" \
+            "arm64/Lite XL.app/Contents/MacOS/lite-xl"
+          codesign --force --deep --digest-algorithm=sha1,sha256 -s - "universal/Lite XL.app"
+
+      - name: Package Darwin (Universal DMG Image)
+        run: |
+          dmgbuild -s resources/macos/lite-xl-dmg.py \
+            -D "app_path=universal/Lite XL.app" \
+            "Lite XL" "lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-macos-universal.dmg"
+
+      - name: Upload (Release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-macos-universal-release
+          path: "*.dmg"
+
+  build_linux:
+    name: Linux (x86_64)${{ matrix.variant.suffix }}
+    needs: [version]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant:
+          - { suffix: "", addons: "" }
+          - { suffix: "-addons", addons: "--addons settings,open_ext,widget" }
+    steps:
+      - uses: actions/checkout@v7
 
       - name: Build
         uses: docker://ghcr.io/lite-xl/lite-xl-build-box-manylinux:v4
         with:
           entrypoint: /entrypoint.sh
-          args: |
-            bash --version
-            bash scripts/build.sh --debug --forcefallback --portable
+          args: bash scripts/build.sh ${{ matrix.variant.addons }} --debug --forcefallback --lto --portable --mode ${{ needs.version.outputs.buildtype }} -b build
 
-      - name: Package
-        if: ${{ matrix.config.cc == 'gcc' }}
-        run: bash scripts/package.sh --version ${INSTALL_REF} --debug --binary
+      - name: Strip Linux
+        if: needs.version.outputs.buildtype == 'release'
+        run: sudo strip build/lite-xl/lite-xl
 
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v7
-        if: ${{ matrix.config.cc == 'gcc' }}
+      - name: Package Linux (Portable)
+        run: tar -C build -czvf lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-linux-x86_64-portable.tar.gz lite-xl
+
+      - name: Package Linux (AppImage)
+        uses: docker://ghcr.io/lite-xl/lite-xl-build-box-manylinux:v4
         with:
-          name: Linux Artifacts
-          path: ${{ env.INSTALL_NAME }}.tar.gz
-          compression-level: 0
+          entrypoint: /entrypoint.sh
+          args: bash scripts/package-appimage.sh --debug --version ${{ needs.version.outputs.ref }} -b build
 
-  build_macos:
-    name: macOS
+      - name: Rename AppImage
+        run: mv LiteXL-${{ needs.version.outputs.ref }}-x86_64-linux.AppImage LiteXL-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-x86_64.AppImage
+
+      - name: Upload (Release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-linux-x86_64-release
+          path: |
+            *.tar.gz
+            *.AppImages
+            
+  build_windows:
+    name: Windows (${{ matrix.config.arch }})${{ matrix.variant.suffix }}
+    runs-on: windows-latest
+    needs: [version]
     strategy:
       matrix:
         config:
-          - { arch: x86_64, runner: macos-15-intel } # macos-15-intel uses x86_64
-          - { arch: arm64, runner: macos-15 } # macos-15 uses M1
-
-    runs-on: ${{ matrix.config.runner }}
-    env:
-      CC: clang
-      CXX: clang++
-
-    steps:
-      - name: System Information
-        run: |
-          system_profiler SPSoftwareDataType
-          bash --version
-          gcc -v
-          xcodebuild -version
-
-      - name: Set Environment Variables
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "INSTALL_REF=${GITHUB_REF##*/}" >> "$GITHUB_ENV"
-          echo "INSTALL_NAME=lite-xl-${GITHUB_REF##*/}-macos-${{ matrix.config.arch }}" >> "$GITHUB_ENV"
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Python Setup
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      # installing md5sha1sum will eliminate a warning with arm64 and libusb
-      - name: Install Dependencies
-        run: |
-          brew install bash md5sha1sum
-          pip install meson ninja dmgbuild
-
-      - name: Build
-        run: |
-          bash --version
-          bash scripts/build.sh --bundle --debug --forcefallback
-
-      - name: Create DMG Image
-        run: bash scripts/package.sh --version ${INSTALL_REF} --debug --dmg
-
-      - name: Upload DMG Image
-        uses: actions/upload-artifact@v7
-        with:
-          name: macOS DMG Images (${{ matrix.config.arch }})
-          path: ${{ env.INSTALL_NAME }}.dmg
-          compression-level: 0
-
-  build_macos_universal:
-    name: macOS (Universal)
-    runs-on: macos-15
-    needs: build_macos
-
-    steps:
-      - name: System Information
-        run: |
-          system_profiler SPSoftwareDataType
-          bash --version
-          gcc -v
-          xcodebuild -version
-
-      - name: Set Environment Variables
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "INSTALL_NAME=lite-xl-${GITHUB_REF##*/}-macos-universal" >> "$GITHUB_ENV"
-
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      - name: Install dmgbuild
-        run: pip install dmgbuild
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v8
-        id: download
-        with:
-          pattern: macOS DMG Images *
-          merge-multiple: true
-          path: dmgs-original
-
-      - name: Make universal bundles
-        run: |
-          bash --version
-          bash scripts/make-universal-binaries.sh ${{ steps.download.outputs.download-path }} "${INSTALL_NAME}"
-
-      - name: Upload DMG Image
-        uses: actions/upload-artifact@v7
-        with:
-          name: macOS DMG Images (Universal)
-          path: ${{ env.INSTALL_NAME }}.dmg
-          compression-level: 0
-
-  build_windows_msys2:
-    name: Windows
-    runs-on: windows-2022
-    strategy:
-      matrix:
-        config:
-          - { msystem: MINGW32, arch: i686 }
-          - { msystem: MINGW64, arch: x86_64 }
+          # - { msystem: MINGW32, arch: i686 }
+          - { msystem: UCRT64, arch: x86_64 }
+        variant:
+          - { suffix: "", addons: "" }
+          - { suffix: "-addons", addons: "--addons settings,open_ext,widget" }
     defaults:
       run:
         shell: msys2 {0}
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Setup MSYS2
-        uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.config.msystem }}
+          update: true
           install: >-
-            base-devel
             git
             zip
             patch
@@ -211,47 +259,37 @@ jobs:
             pkg-config:p
             ca-certificates:p
 
-      - name: Set Environment Variables
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "INSTALL_REF=${GITHUB_REF##*/}" >> "$GITHUB_ENV"
-          if [[ "${MSYSTEM}" == "MINGW64" ]]; then
-            echo "INSTALL_NAME=lite-xl-${GITHUB_REF##*/}-windows-x86_64" >> "$GITHUB_ENV"
-          else
-            echo "INSTALL_NAME=lite-xl-${GITHUB_REF##*/}-windows-i686" >> "$GITHUB_ENV"
-          fi
-
-      - name: Install Dependencies
-        if: false
-        run: bash scripts/install-dependencies.sh --debug
+      - uses: actions/checkout@v7
 
       - name: Build
+        run: bash scripts/build.sh ${{ matrix.variant.addons }} --debug --forcefallback --lto --portable --mode ${{ needs.version.outputs.buildtype }} -b build
+
+      - name: Strip Windows
+        if: needs.version.outputs.buildtype == 'release'
+        run: strip --strip-all build/lite-xl/lite-xl.exe
+
+      - name: Package Windows (Portable)
+        run: cd build && zip -r ../lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-windows-${{ matrix.config.arch }}.zip lite-xl && cd ..
+
+      - name: Package Windows (InnoSetup)
         run: |
-          bash --version
-          bash scripts/build.sh -U --debug --forcefallback
+          bash scripts/package-innosetup.sh --debug --version ${{ needs.version.outputs.ref }} -b build
+          mv lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-windows-setup.exe LiteXL-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-${{ matrix.config.arch }}-setup.exe
 
-      - name: Package
-        run: bash scripts/package.sh --version ${INSTALL_REF} --debug --binary
-
-      - name: Upload Artifacts
+      - name: Upload (Release)
         uses: actions/upload-artifact@v7
         with:
-          name: Windows Artifacts (${{ matrix.config.msystem }})
-          path: ${{ env.INSTALL_NAME }}.zip
-          compression-level: 0
+          name: lite-xl-${{ needs.version.outputs.ref }}${{ matrix.variant.suffix }}-windows-${{ matrix.config.arch }}-release
+          path: |
+            *.zip
+            *.exe
 
   build_windows_msvc:
-    name: Windows (MSVC)
+    name: Windows (x86_64) (MSVC)
+    needs: [version]
     runs-on: windows-2022
-    strategy:
-      matrix:
-        arch:
-          - { target: x86, name: i686 }
-          - { target: x64, name: x86_64 }
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
       # https://www.scivision.dev/github-actions-use-msvc/
       - name: Setup MSVC
@@ -264,7 +302,7 @@ jobs:
           Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
 
           $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
-          $after = cmd /s /c "`"$vcvars`" ${{ matrix.arch.target }} >nul && set"
+          $after = cmd /s /c "`"$vcvars`" x64 >nul && set"
 
           foreach ($line in $after) {
             if ($line -match '^([^=]+)=(.*)$') {
@@ -278,8 +316,7 @@ jobs:
 
       - name: Setup Python
         uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
+        with: { python-version: "3.11" }
 
       - name: Install meson and ninja
         run: pip install --no-cache-dir meson ninja
@@ -290,28 +327,55 @@ jobs:
           script: |
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
-              
+
       - name: Install pkgconf
         env: { VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite" }
         run: vcpkg install pkgconf:x64-windows-release
 
-      # https://github.com/ilammy/msvc-dev-cmd?tab=readme-ov-file#name-conflicts-with-shell-bash
       - name: Set environment variables
         run: |
           echo "PKG_CONFIG=C:\vcpkg\installed\x64-windows-release\tools\pkgconf\pkgconf.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           echo "CC_LD=$((Get-Command link.exe).Source)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Build
-        run: bash scripts/build.sh --addons --debug --forcefallback --lto --portable --mode ${{ needs.version.outputs.buildtype }} -b build
+        run: bash scripts/build.sh --debug --forcefallback --lto --portable --mode ${{ needs.version.outputs.buildtype }} -b build
 
       - name: Package
-        run: |
-          Remove-Item -Recurse -Force -Path "lite-xl/lib","lite-xl/include"
-          7z a -mx=9 "$env:INSTALL_NAME.zip" lite-xl
+        run: cd build && 7z a -mx=9 "..\lite-xl-${{ needs.version.outputs.ref }}-windows-x86_64-msvc.zip" lite-xl && cd ..
 
-      - name: Upload Artifacts
+      - name: Upload Artifacts (Intermediate)
         uses: actions/upload-artifact@v7
         with:
-          name: Windows Artifacts (MSVC ${{ matrix.arch.target }})
-          path: ${{ env.INSTALL_NAME }}.zip
+          name: lite-xl-${{ needs.version.outputs.ref }}-windows-x86_64-msvc
           compression-level: 0
+          path: |
+            *.zip
+
+  release:
+    name: Create Release
+    needs: [version, build_linux, build_windows, build_darwin_universal]
+    runs-on: ubuntu-latest
+    if: ${{ needs.version.outputs.release }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download Artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: lite-xl-*-release
+          merge-multiple: true
+          path: releases
+      - name: Generate Release Notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/generate-release-notes.sh --version ${{ needs.version.outputs.release }}
+      - name: Versioned Release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ needs.version.outputs.release }}
+          name: Lite XL ${{ needs.version.outputs.release }}
+          draft: true
+          allowUpdates: true
+          bodyFile: release-notes.md
+          artifacts: "releases/*.*"
