@@ -109,7 +109,6 @@ jobs:
         uses: ./.github/actions/setup-osxcross
         with:
           osx-version: 15.5
-          compiler-rt: true
 
       - name: Setup cross-compile options
         if: ${{ matrix.config.cross == true }}

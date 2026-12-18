@@ -102,6 +102,9 @@ runs:
         # https://github.com/pragtical/pragtical/blob/master/scripts/install-macos-tools.sh
         # Linux Clang lacks compiler-rt's Darwin helper for @available checks.
         # Build that component for both targets, without needing the full LLVM tree.
+        tools_work="$(mktemp -d)"
+        trap 'rm -rf "$tools_work"' EXIT
+        
         curl -fL --retry 3 -o "$tools_work/os_version_check.c" \
           https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.8/compiler-rt/lib/builtins/os_version_check.c
         printf '%s  %s\n' \
