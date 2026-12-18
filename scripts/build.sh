@@ -65,6 +65,7 @@ main() {
   local cross_platform
   local cross_arch
   local cross_file
+  local cmake_cross_file
   local reconfigure
   local lpm_path
   local should_reconfigure
@@ -222,6 +223,17 @@ main() {
 
   mkdir -p "${build_dir}"
   if [[ -n "$force_fallback" ]]; then
+    if [[ -n "$cross" ]]; then
+      # try get cmake cross file from the meson one
+      cmake_cross_file="${cross_file#* }"
+      cmake_cross_file="${cross_file%.txt}.toolchain.cmake"
+      echo "Guessing cmake cross file: $cmake_cross_file"
+      if [[ ! -f "$cmake_cross_file" ]]; then
+        echo "error: cannot find corresponding cmake toolchain file for cross compilation"
+        exit 1
+      fi
+      cmake_cross_file="-DCMAKE_TOOLCHAIN_FILE=$cmake_cross_file"
+    fi
     # download, build and add SDL3 to the pkgconfig search path
     pushd "${build_dir}"
     [[ ! -f "SDL3-$sdl3_version.tar.gz" ]] && curl --insecure -L -o "SDL3-$sdl3_version.tar.gz" \
@@ -241,7 +253,8 @@ main() {
       -DSDL_DBUS=ON -DSDL_IBUS=ON -DSDL_AUDIO=OFF -DSDL_GPU=OFF -DSDL_RPATH=OFF -DSDL_PIPEWIRE=OFF \
       -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_DIALOG=ON -DSDL_X11_XTEST=OFF \
       -DSDL_POWER=OFF -DSDL_SENSOR=OFF -DSDL_VULKAN=OFF -DSDL_LIBUDEV=OFF -DSDL_SHARED=OFF -DSDL_STATIC=ON \
-      -DSDL_X11=ON -DSDL_WAYLAND=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_VENDOR_INFO=lite-xl
+      -DSDL_X11=ON -DSDL_WAYLAND=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_VENDOR_INFO=lite-xl \
+      $cmake_cross_file
     cmake --build "SDL3-$sdl3_version/build" && cmake --install "SDL3-$sdl3_version/build"
     pkg_config_path="--pkg-config-path=$(pwd -P)/prefix/lib/pkgconfig"
     popd
