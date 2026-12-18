@@ -6,9 +6,9 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET 10.11)
 
 find_program(OSX_CC NAMES x86_64-apple-darwin24.5-clang REQUIRED)
 find_program(OSX_CXX NAMES x86_64-apple-darwin24.5-clang++ REQUIRED)
-find_program(OSX_AR NAMES x86_64-apple-darwin24.5-ar REQUIRED)
+find_program(OSX_AR NAMES llvm-ar REQUIRED)
+find_program(OSX_RANLIB NAMES llvm-ranlib REQUIRED)
 find_program(OSX_STRIP NAMES x86_64-apple-darwin24.5-strip REQUIRED)
-find_program(OSX_RANLIB NAMES x86_64-apple-darwin24.5-ranlib REQUIRED)
 
 set(CMAKE_C_COMPILER "${OSX_CC}")
 set(CMAKE_C_COMPILER_AR "${OSX_AR}")
