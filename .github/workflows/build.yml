@@ -131,6 +131,8 @@ jobs:
 
       - name: Build & Package Mac (Bundle)
         run: |
+          command -v x86_64-apple-darwin24.5-clang
+          ls "$(dirname "$(command -v x86_64-apple-darwin24.5-pkg-config)")" | grep 'darwin24.5-clang$'
           scripts/build.sh --addons --debug --forcefallback --reconfigure --lto --bundle --mode ${{ needs.version.outputs.buildtype }} -b build $CROSS_OPTIONS
           tar -C build -czvf lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-${{ matrix.config.platform }}-bundle.tar.gz "Lite XL.app"
 
