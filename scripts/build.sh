@@ -226,7 +226,7 @@ main() {
     if [[ -n "$cross" ]]; then
       # try get cmake cross file from the meson one
       cmake_cross_file="${cross_file#* }"
-      cmake_cross_file="${cross_file%.txt}.toolchain.cmake"
+      cmake_cross_file="${cmake_cross_file%.txt}.toolchain.cmake"
       if [[ "$cmake_cross_file" != /* && ! "$cmake_cross_file" =~ ^[a-zA-Z]:[/\\] ]]; then
         cmake_cross_file="../$cmake_cross_file"
       fi
