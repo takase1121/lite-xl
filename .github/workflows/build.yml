@@ -125,6 +125,9 @@ jobs:
             --cross-arch ${{ matrix.config.arch }} \
             --cross-file resources/cross/${{ matrix.config.platform }}-${{ matrix.config.arch }}-osxcross.txt"
           echo "CROSS_OPTIONS=$CROSS_OPTIONS" >> $GITHUB_ENV
+          # needed to make the osxcross pkgconfig wrapper work
+          echo "OSXCROSS_PKG_CONFIG_PATH=$(pwd -P)/build/prefix/lib/pkgconfig" >> $GITHUB_ENV
+          echo "OSXCROSS_PKG_CONFIG_NO_MP_INC=1" >> $GITHUB_ENV
 
       - name: Build & Package Mac (Bundle)
         run: |
