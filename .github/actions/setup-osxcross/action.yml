@@ -13,11 +13,6 @@ inputs:
   osx-version:
     description: "Version of osx to use."
     required: true
-    
-  compiler-rt:
-    description: "Builds the compiler-rt"
-    required: false
-    default: false
 
 runs:
   using: "composite"
@@ -104,9 +99,24 @@ runs:
         UNATTENDED: "1"
       run: |
         bash ./build.sh
-        if [[ "${{ inputs.compiler-rt }}" = 'true' ]]; then
-          bash ./build_compiler_rt.sh
-        fi
+        # https://github.com/pragtical/pragtical/blob/master/scripts/install-macos-tools.sh
+        # Linux Clang lacks compiler-rt's Darwin helper for @available checks.
+        # Build that component for both targets, without needing the full LLVM tree.
+        curl -fL --retry 3 -o "$tools_work/os_version_check.c" \
+          https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-18.1.8/compiler-rt/lib/builtins/os_version_check.c
+        printf '%s  %s\n' \
+          8ed75fa38482b18f17797c1530739688b6939b7c6495b2ffc1361114b1184c1c \
+          "$tools_work/os_version_check.c" | sha256sum -c -
+        for arch in x86_64 arm64; do
+          minimum=10.11
+          if [[ $arch == arm64 ]]; then minimum=11.0; fi
+          xcrun clang -arch "$arch" -mmacosx-version-min="$minimum" \
+            -std=c11 -include stdbool.h -O2 -fPIC -c "$tools_work/os_version_check.c" \
+            -o "$tools_work/$arch.o"
+          llvm-ar rcs "$tools_work/$arch.a" "$tools_work/$arch.o"
+        done
+        llvm-lipo -create "$tools_work/x86_64.a" "$tools_work/arm64.a" \
+          -output "$(xcrun --show-sdk-path)/usr/lib/libclang_rt.os_version_check.a"
     
     - uses: actions/cache/save@v6
       if: steps.restore.outputs.cache-hit != 'true' && success()
