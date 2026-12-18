@@ -233,7 +233,7 @@ main() {
         exit 1
       fi
       if [[ "$cmake_cross_file" != /* && ! "$cmake_cross_file" =~ ^[a-zA-Z]:[/\\] ]]; then
-        cmake_cross_file="../$cmake_cross_file"
+        cmake_cross_file="../../$cmake_cross_file"
       fi
       cmake_cross_file="-DCMAKE_TOOLCHAIN_FILE=$cmake_cross_file"
     fi
