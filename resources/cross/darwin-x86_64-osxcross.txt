@@ -1,0 +1,33 @@
+# cross file for compiling to Apple Silicon with osxcross
+# use this file by running meson setup --cross-file resources/cross/darwin-aarch64-osxcross.txt <builddir>
+
+[host_machine]
+system = 'darwin'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+
+[binaries]
+c = ['x86_64-apple-darwin15-clang']
+cpp = ['x86_64-apple-darwin15-clang++']
+objc = ['x86_64-apple-darwin15-clang']
+objcpp = ['x86_64-apple-darwin15-clang++']
+ar = ['x86_64-apple-darwin15-ar']
+strip = ['x86_64-apple-darwin15-strip']
+pkgconfig = ['x86_64-apple-darwin15-pkg-config']
+cmake = ['cmake']
+
+[properties]
+needs_exe_wrapper = true
+
+[cmake]
+CMAKE_OSX_ARCHITECTURES = 'x86_64'
+CMAKE_INSTALL_NAME_TOOL = 'llvm-install-name-tool'
+CMAKE_FIND_ROOT_PATH_MODE_LIBRARY = 'ONLY'
+CMAKE_FIND_ROOT_PATH_MODE_INCLUDE = 'ONLY'
+CMAKE_FIND_ROOT_PATH_MODE_PACKAGE = 'ONLY'
+
+[built-in options]
+c_link_args = ['-lclang_rt.os_version_check']
+cpp_link_args = ['-lclang_rt.os_version_check']
+objc_link_args = ['-lclang_rt.os_version_check']
