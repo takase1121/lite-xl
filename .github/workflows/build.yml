@@ -111,6 +111,7 @@ jobs:
           osx-version: 15.5
           
       - name: Fix clang-rt library missing
+        if: ${{ matrix.config.cross == true }}
         run: |
           # https://github.com/pragtical/pragtical/blob/master/scripts/install-macos-tools.sh
           # Linux Clang lacks compiler-rt's Darwin helper for @available checks.
@@ -144,6 +145,10 @@ jobs:
           # needed to make the osxcross pkgconfig wrapper work
           echo "OSXCROSS_PKG_CONFIG_PATH=$(pwd -P)/build/prefix/lib/pkgconfig" >> $GITHUB_ENV
           echo "OSXCROSS_PKG_CONFIG_NO_MP_INC=1" >> $GITHUB_ENV
+          
+      - name: Install llvm for llvm-ar and llvm-ranlib
+        run: |
+          sudo apt-get install -y llvm
 
       - name: Build & Package Mac (Bundle)
         run: |
