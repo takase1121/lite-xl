@@ -5,12 +5,17 @@ set(CMAKE_SYSTEM_PROCESSOR arm64)
 set(CMAKE_OSX_ARCHITECTURES arm64)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0)
 
-set(CMAKE_C_COMPILER arm64-apple-darwin24.5-clang)
-set(CMAKE_CXX_COMPILER arm64-apple-darwin24.5-clang++)
-set(CMAKE_OBJC_COMPILER arm64-apple-darwin24.5-clang)
-set(CMAKE_OBJCXX_COMPILER arm64-apple-darwin24.5-clang++)
-set(CMAKE_AR arm64-apple-darwin24.5-ar)
-set(CMAKE_STRIP arm64-apple-darwin24.5-strip)
+find_program(OSX_CC NAMES arm64-apple-darwin24.5-clang REQUIRED)
+find_program(OSX_CXX NAMES arm64-apple-darwin24.5-clang REQUIRED)
+find_program(OSX_AR NAMES arm64-apple-darwin24.5-ar REQUIRED)
+find_program(OSX_STRIP NAMES arm64-apple-darwin24.5-strip REQUIRED)
+
+set(CMAKE_C_COMPILER "${OSX_CC}")
+set(CMAKE_CXX_COMPILER "${OSX_CXX}")
+set(CMAKE_OBJC_COMPILER "${OSX_CC}")
+set(CMAKE_OBJCXX_COMPILER "${OSX_CXX}")
+set(CMAKE_AR "${OSX_AR}")
+set(CMAKE_STRIP "${OSX_STRIP}")
 set(PKG_CONFIG_EXECUTABLE arm64-apple-darwin24.5-pkg-config)
 
 # Look for libraries and headers in the target SDK only
