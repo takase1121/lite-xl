@@ -114,12 +114,7 @@ main() {
         shift
         ;;
       -B|--bundle)
-        if [[ "$platform" != "darwin" ]]; then
-          echo "Warning: ignoring --bundle option, works only under macOS."
-        else
-          bundle="-Dbundle=true"
-          destdir="Lite XL.app"
-        fi
+        bundle="-Dbundle=true"
         shift
         ;;
       -P|--portable)
@@ -167,11 +162,6 @@ main() {
     exit 1
   fi
 
-  if [[ $platform == "macos" && $bundle == "-Dbundle=true" && $portable == "-Dportable=true" ]]; then
-      echo "Warning: \"bundle\" and \"portable\" specified; excluding portable package."
-      portable=""
-  fi
-
   # if CROSS_ARCH is used, it will be picked up
   cross="${cross:-$CROSS_ARCH}"
   if [[ -n "$cross" ]]; then
@@ -201,11 +191,23 @@ main() {
   elif [[ "${build_dir}" == "" ]]; then
     build_dir="$(get_default_build_dir)"
   fi
+  
+  if [[ $bundle == "-Dbundle=true" && "$platform" != "darwin" ]]; then
+    echo "Warning: ignoring --bundle option, works only under macOS."
+    bundle="-Dbundle=false"
+  elif [[ "$bundle" == "-Dbundle=true" ]]; then
+    destdir="Lite XL.app"
+  fi
+  
+  if [[ $platform == "darwin" && $bundle == "-Dbundle=true" && $portable == "-Dportable=true" ]]; then
+    echo "Warning: \"bundle\" and \"portable\" specified; excluding portable package."
+    portable=""
+  fi
 
   # arch and platform specific stuff
-  if [[ "$platform" == "macos" ]]; then
+  if [[ "$platform" == "darwin" ]]; then
     macos_version_min="10.11"
-    if [[ "$arch" == "arm64" ]]; then
+    if [[ "$arch" == "aarch64" ]]; then
       macos_version_min="11.0"
     fi
     export MACOSX_DEPLOYMENT_TARGET="$macos_version_min"
