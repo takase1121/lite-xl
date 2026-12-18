@@ -80,42 +80,66 @@ jobs:
     strategy:
       matrix:
         config:
-          - { runner: macos-26-intel, arch: x86_64-darwin }
-          - { runner: macos-26, arch: aarch64-darwin }
+          #- { runner: macos-26-intel, arch: x86_64 , platform: darwin, cross: false }
+          #- { runner: macos-26,       arch: aarch64, platform: darwin, cross: false }
+          - { runner: ubuntu-latest,   arch: x86_64,  platform: darwin, cross: true }
+          - { runner: ubuntu-latest,   arch: aarch64, platform: darwin, cross: true }
+
     runs-on: ${{ matrix.config.runner }}
     steps:
-      - name: System Information
-        run: |
-          system_profiler SPSoftwareDataType
-          bash --version
-          gcc -v
-          xcodebuild -version
-
       - uses: actions/checkout@v7
 
       - name: Python Setup
         uses: actions/setup-python@v7
         with: { python-version: "3.11" }
+        
+      - name: Install meson & ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check "meson==1.12.0" "ninja==1.13.2"
+          echo "$RUNNER_TEMP/venv/bin" >> $GITHUB_PATH
 
-      - name: Install Dependencies
+      - name: Install bash
+        if: ${{ matrix.config.cross != true }}
         run: |
           brew install bash
-          pip3 install meson ninja
+          
+      - name: Install osxcross dependencies
+        if: ${{ matrix.config.cross == true }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bash clang cmake python3 git make patch sed tar gzip xz-utils bzip2 cpio \
+            libxml2-dev libssl-dev zlib1g-dev liblzma-dev libbz2-dev llvm-dev uuid-dev
+
+      - name: Setup osxcross
+        if: ${{ matrix.config.cross == true }}
+        uses: mbround18/setup-osxcross@v3
+        with:
+          osx-version: 15.5
+          
+      - name: Setup cross-compile options
+        if: ${{ matrix.config.cross == true }}
+        run: |
+          CROSS_OPTIONS="--cross-platform ${{ matrix.config.platform }} \
+            --cross-arch ${{ matrix.config.arch }} \
+            --cross-file resources/cross/${{ matrix.config.platform }}-${{ matrix.config.arch }}-osxcross.txt"
+          echo "CROSS_OPTIONS=$CROSS_OPTIONS" >> $GITHUB_ENV
 
       - name: Build & Package Mac (Bundle)
         run: |
-          scripts/build.sh --addons --debug --forcefallback --reconfigure --lto --bundle --mode ${{ needs.version.outputs.buildtype }} -b build
-          tar -C build -czvf lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-bundle.tar.gz "Lite XL.app"
+          scripts/build.sh --addons --debug --forcefallback --reconfigure --lto --bundle --mode ${{ needs.version.outputs.buildtype }} -b build $CROSS_OPTIONS
+          tar -C build -czvf lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-${{ matrix.config.platform }}-bundle.tar.gz "Lite XL.app"
 
       - name: Build & Package Mac (Portable)
         run: |
-          scripts/build.sh --addons --debug --forcefallback --reconfigure --lto --portable --mode ${{ needs.version.outputs.buildtype }} -b build
-          tar -C build -czvf lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-portable.tar.gz lite-xl
+          scripts/build.sh --addons --debug --forcefallback --reconfigure --lto --portable --mode ${{ needs.version.outputs.buildtype }} -b build $CROSS_OPTIONS
+          tar -C build -czvf lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-${{ matrix.config.platform }}-portable.tar.gz lite-xl
 
       - name: Upload (Intermediate)
         uses: actions/upload-artifact@v7
         with:
-          name: lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}
+          name: lite-xl-${{ needs.version.outputs.ref }}-${{ matrix.config.arch }}-${{ matrix.config.platform }}
           path: |
             *.tar.gz
 
@@ -124,6 +148,7 @@ jobs:
     name: Darwin (Universal)
     needs: [version, build_darwin]
     runs-on: macos-15
+    if: false
     steps:
       - uses: actions/checkout@v7
 
