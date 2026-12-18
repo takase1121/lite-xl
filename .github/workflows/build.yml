@@ -103,21 +103,14 @@ jobs:
         if: ${{ matrix.config.cross != true }}
         run: |
           brew install bash
-          
-      - name: Install osxcross dependencies
-        if: ${{ matrix.config.cross == true }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            bash clang cmake python3 git make patch sed tar gzip xz-utils bzip2 cpio \
-            libxml2-dev libssl-dev zlib1g-dev liblzma-dev libbz2-dev llvm-dev uuid-dev
-
+      
       - name: Setup osxcross
         if: ${{ matrix.config.cross == true }}
-        uses: mbround18/setup-osxcross@v3
+        uses: ./.github/actions/setup-osxcross
         with:
           osx-version: 15.5
-          
+          compiler-rt: true
+
       - name: Setup cross-compile options
         if: ${{ matrix.config.cross == true }}
         run: |
