@@ -227,13 +227,13 @@ main() {
       # try get cmake cross file from the meson one
       cmake_cross_file="${cross_file#* }"
       cmake_cross_file="${cmake_cross_file%.txt}.toolchain.cmake"
-      if [[ "$cmake_cross_file" != /* && ! "$cmake_cross_file" =~ ^[a-zA-Z]:[/\\] ]]; then
-        cmake_cross_file="../$cmake_cross_file"
-      fi
       echo "Guessing cmake cross file: $cmake_cross_file"
       if [[ ! -f "$cmake_cross_file" ]]; then
         echo "error: cannot find corresponding cmake toolchain file for cross compilation"
         exit 1
+      fi
+      if [[ "$cmake_cross_file" != /* && ! "$cmake_cross_file" =~ ^[a-zA-Z]:[/\\] ]]; then
+        cmake_cross_file="../$cmake_cross_file"
       fi
       cmake_cross_file="-DCMAKE_TOOLCHAIN_FILE=$cmake_cross_file"
     fi
