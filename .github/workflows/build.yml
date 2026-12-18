@@ -129,9 +129,9 @@ jobs:
             xcrun clang -arch "$arch" -mmacosx-version-min="$minimum" \
               -std=c11 -include stdbool.h -O2 -fPIC -c "$tools_work/os_version_check.c" \
               -o "$tools_work/$arch.o"
-            llvm-ar rcs "$tools_work/$arch.a" "$tools_work/$arch.o"
+            "$arch-apple-darwin24.5-ar" rcs "$tools_work/$arch.a" "$tools_work/$arch.o"
           done
-          llvm-lipo -create "$tools_work/x86_64.a" "$tools_work/arm64.a" \
+          arm64-apple-darwin24.5-lipo -create "$tools_work/x86_64.a" "$tools_work/arm64.a" \
             -output "$(xcrun --show-sdk-path)/usr/lib/libclang_rt.os_version_check.a"
 
       - name: Setup cross-compile options
