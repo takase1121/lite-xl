@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES arm64)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0)
 
 find_program(OSX_CC NAMES arm64-apple-darwin24.5-clang REQUIRED)
-find_program(OSX_CXX NAMES arm64-apple-darwin24.5-clang REQUIRED)
+find_program(OSX_CXX NAMES arm64-apple-darwin24.5-clang++ REQUIRED)
 find_program(OSX_AR NAMES arm64-apple-darwin24.5-ar REQUIRED)
 find_program(OSX_STRIP NAMES arm64-apple-darwin24.5-strip REQUIRED)
 find_program(OSX_RANLIB NAMES arm64-apple-darwin24.5-ranlib REQUIRED)
