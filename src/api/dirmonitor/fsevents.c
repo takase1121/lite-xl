@@ -57,6 +57,11 @@ static void stop_monitor_stream(struct dirmonitor_internal* monitor) {
 }
 
 
+void shutdown_dirmonitor(struct dirmonitor_internal* monitor) {
+  if (monitor->stream) write(monitor->fds[1], "", 1);
+}
+
+
 void deinit_dirmonitor(struct dirmonitor_internal* monitor) {
   stop_monitor_stream(monitor);
 }

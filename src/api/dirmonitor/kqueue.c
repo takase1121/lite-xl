@@ -19,6 +19,9 @@ struct dirmonitor_internal* init_dirmonitor() {
 }
 
 
+void shutdown_dirmonitor(struct dirmonitor_internal* monitor) { }
+
+
 void deinit_dirmonitor(struct dirmonitor_internal* monitor) {
   close(monitor->fd);
 }

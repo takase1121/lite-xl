@@ -34,6 +34,11 @@ static void close_monitor_handle(struct dirmonitor_internal* monitor) {
 }
 
 
+void shutdown_dirmonitor(struct dirmonitor_internal* monitor) {
+  close_monitor_handle(monitor);
+}
+
+
 void deinit_dirmonitor(struct dirmonitor_internal* monitor) {
   close_monitor_handle(monitor);
 }

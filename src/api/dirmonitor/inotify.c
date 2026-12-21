@@ -23,6 +23,11 @@ struct dirmonitor_internal* init_dirmonitor() {
 }
 
 
+void shutdown_dirmonitor(struct dirmonitor_internal* monitor) {
+  write(monitor->sig[1], "", 1);
+}
+
+
 void deinit_dirmonitor(struct dirmonitor_internal* monitor) {
   close(monitor->fd);
   close(monitor->sig[0]);
@@ -33,6 +38,7 @@ void deinit_dirmonitor(struct dirmonitor_internal* monitor) {
 int get_changes_dirmonitor(struct dirmonitor_internal* monitor, char* buffer, int length) {
   struct pollfd fds[2] = { { .fd = monitor->fd, .events = POLLIN | POLLERR, .revents = 0 }, { .fd = monitor->sig[0], .events = POLLIN | POLLERR, .revents = 0 } };
   poll(fds, 2, -1);
+  if (fds[1].revents) return -1;
   return read(monitor->fd, buffer, length);
 }
 

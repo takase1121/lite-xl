@@ -1,6 +1,7 @@
-#include <stdlib.h>
+#include <SDL3/SDL.h>
 
-struct dirmonitor_internal* init_dirmonitor() { return NULL; }
+struct dirmonitor_internal* init_dirmonitor() { return SDL_malloc(1); /* null is reserved for actual failures now */ }
+void shutdown_dirmonitor(struct dirmonitor_internal* monitor) { }
 void deinit_dirmonitor(struct dirmonitor_internal* monitor) { }
 int get_changes_dirmonitor(struct dirmonitor_internal* monitor, char* buffer, int len) { return -1; }
 int translate_changes_dirmonitor(struct dirmonitor_internal* monitor, char* buffer, int size, int (*callback)(int, const char*, void*), void* data) { return -1; }

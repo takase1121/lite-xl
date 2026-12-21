@@ -17,6 +17,7 @@ struct dirmonitor {
 
 
 struct dirmonitor_internal* init_dirmonitor();
+void shutdown_dirmonitor(struct dirmonitor_internal*);
 void deinit_dirmonitor(struct dirmonitor_internal*);
 int get_changes_dirmonitor(struct dirmonitor_internal*, char*, int);
 int translate_changes_dirmonitor(struct dirmonitor_internal*, char*, int, int (*)(int, const char*, void*), void*);
@@ -74,11 +75,19 @@ static int dirmonitor_check_thread(void* data) {
 
 
 static int f_dirmonitor_new(lua_State* L) {
+  SDL_Mutex *lock = SDL_CreateMutex();
+  if (!lock) return luaL_error(L, "cannot create dirmonitor: %s", SDL_GetError());
+
+  struct dirmonitor_internal* internal = init_dirmonitor();
+  if (!internal) {
+    SDL_DestroyMutex(lock);
+    return luaL_error(L, "cannot create dirmonitor: cannot create monitor");
+  }
   struct dirmonitor* monitor = lua_newuserdata(L, sizeof(struct dirmonitor));
   luaL_setmetatable(L, API_TYPE_DIRMONITOR);
   memset(monitor, 0, sizeof(struct dirmonitor));
-  monitor->mutex = SDL_CreateMutex();
-  monitor->internal = init_dirmonitor();
+  monitor->mutex = lock;
+  monitor->internal = internal;
   return 1;
 }
 
@@ -87,9 +96,10 @@ static int f_dirmonitor_gc(lua_State* L) {
   struct dirmonitor* monitor = luaL_checkudata(L, 1, API_TYPE_DIRMONITOR);
   SDL_LockMutex(monitor->mutex);
   monitor->length = -1;
-  deinit_dirmonitor(monitor->internal);
+  shutdown_dirmonitor(monitor->internal);
   SDL_UnlockMutex(monitor->mutex);
   SDL_WaitThread(monitor->thread, NULL);
+  deinit_dirmonitor(monitor->internal);
   SDL_free(monitor->internal);
   SDL_DestroyMutex(monitor->mutex);
   return 0;
