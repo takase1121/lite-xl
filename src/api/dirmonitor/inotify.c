@@ -15,6 +15,7 @@ struct dirmonitor_internal {
 
 struct dirmonitor_internal* init_dirmonitor() {
   struct dirmonitor_internal* monitor = SDL_calloc(1, sizeof(struct dirmonitor_internal));
+  monitor->sig[0] = monitor->sig[1] = -1;
   monitor->fd = inotify_init();
   pipe(monitor->sig);
   fcntl(monitor->sig[0], F_SETFD, FD_CLOEXEC);

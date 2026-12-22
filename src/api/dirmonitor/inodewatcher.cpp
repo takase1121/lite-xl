@@ -29,6 +29,7 @@ struct dirmonitor_internal {
 struct dirmonitor_internal* init_dirmonitor() {
   struct dirmonitor_internal* monitor = (struct dirmonitor_internal*)SDL_calloc(sizeof(struct dirmonitor_internal), 1);
   monitor->fd = create_inode_watcher(0);
+  monitor->sig[0] = monitor->sig[1] = -1;
   pipe(monitor->sig);
   fcntl(monitor->sig[0], F_SETFD, FD_CLOEXEC);
   fcntl(monitor->sig[1], F_SETFD, FD_CLOEXEC);
